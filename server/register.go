@@ -86,7 +86,7 @@ func (app *AppState) Register(writer http.ResponseWriter, request *http.Request)
 	store.AddUserRegistered(app.Db)
 
 	session, err := app.Sessions.CreateSession(user.Id)
-	cookie := session.IntoCookie()
+	cookie := session.IntoCookie(app.Settings.SecureCookies)
 	http.SetCookie(writer, &cookie)
 	writer.Header().Add("HX-Redirect", "/profile")
 }

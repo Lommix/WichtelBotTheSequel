@@ -45,7 +45,7 @@ func Login(app *AppState, writer http.ResponseWriter, request *http.Request) {
 	}
 
 	session, err := app.Sessions.CreateSession(user.Id)
-	cookie := session.IntoCookie()
+	cookie := session.IntoCookie(app.Settings.SecureCookies)
 	http.SetCookie(writer, &cookie)
 
 	writer.Header().Add("HX-Redirect", "/profile")

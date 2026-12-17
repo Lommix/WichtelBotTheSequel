@@ -51,14 +51,14 @@ func (jar *CookieJar) CreateSession(userId int64) (Session, error) {
 	return session, nil
 }
 
-func (session *Session) IntoCookie() http.Cookie {
+func (session *Session) IntoCookie(secure bool) http.Cookie {
 	return http.Cookie{
 		Name:     "user",
 		Value:    session.Key,
 		Path:     "/",
 		Expires:  time.Now().Add(CookieExpirationaTime),
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	}
 }
