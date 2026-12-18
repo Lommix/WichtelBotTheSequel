@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"lommix/wichtelbot/server/components"
 	"lommix/wichtelbot/server/store"
@@ -28,24 +26,27 @@ func Login(app *AppState, writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	user, err := store.FindUserByNameAndRoomKey(app.Db,form.Username, form.RoomKey)
+	user, err := store.FindUserByNameAndRoomKey(app.Db, form.Username, form.RoomKey)
 	if err != nil {
 		msq, _ := app.Snippets.Get("error_party_expired", lang)
 		http.Error(writer, msq, http.StatusConflict)
 		return
 	}
 
-	hash := sha256.Sum256([]byte(form.Password))
-	pw := hex.EncodeToString(hash[:])
-
-	if user.Password != pw {
+	ok, rehash := components.CheckPassword(user.Password, form.Password)
+	if !ok {
 		msq, _ := app.Snippets.Get("error_credentials", lang)
 		http.Error(writer, msq, http.StatusUnauthorized)
 		return
 	}
+	if rehash {
+		if hash, err := components.HashPassword(form.Password); err == nil {
+			store.UpdatePassword(app.Db, user.Id, hash)
+		}
+	}
 
 	session, err := app.Sessions.CreateSession(user.Id)
-	cookie := session.IntoCookie()
+	cookie := session.IntoCookie(app.Settings.SecureCookies)
 	http.SetCookie(writer, &cookie)
 
 	writer.Header().Add("HX-Redirect", "/profile")
@@ -56,8 +57,10 @@ func Login(app *AppState, writer http.ResponseWriter, request *http.Request) {
 // Logout
 func (app *AppState) Logout(writer http.ResponseWriter, request *http.Request) {
 	cookie := http.Cookie{
-		Name:  "user",
-		Value: "",
+		Name:   "user",
+		Value:  "",
+		Path:   "/",
+		MaxAge: -1,
 	}
 
 	http.SetCookie(writer, &cookie)
@@ -67,7 +70,12 @@ func (app *AppState) Logout(writer http.ResponseWriter, request *http.Request) {
 		app.Sessions.DeleteSession(user.Id)
 	}
 
-	writer.Header().Add("HX-Redirect", "/login/" + user.Party.Key)
+	// the session can outlive its user and party
+	if user.Party == nil {
+		writer.Header().Add("HX-Redirect", "/login")
+		return
+	}
+	writer.Header().Add("HX-Redirect", "/login/"+user.Party.Key)
 }
 
 // ----------------------------------
@@ -96,7 +104,6 @@ func (app *AppState) User(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "forbidden", http.StatusUnauthorized)
 		return
 	}
-
 
 	lang := components.LangFromRequest(request)
 	context.Snippets = app.Snippets.GetList(lang)
@@ -188,7 +195,6 @@ func (app *AppState) RollDice(writer http.ResponseWriter, request *http.Request)
 		http.Error(writer, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
 
 	lang := components.LangFromRequest(request)
 	user, err := app.CurrentUserFromSession(request)

@@ -22,6 +22,9 @@ type Settings struct {
 	Http           HttpSettings
 	Https          *HttpsSettings
 	ExpirySettings store.ExpirySettings
+	// Mark the session cookie Secure. Defaults to USE_HTTPS; set it to true
+	// when the app speaks plain HTTP behind a reverse proxy that does TLS.
+	SecureCookies bool
 }
 
 // Helper function to wrap an error with context.
@@ -88,10 +91,16 @@ func LoadSettingsFromEnv() (*Settings, error) {
 		PlayedTimeoutDuration:  time.Duration(playedTimeout_h) * time.Hour,
 	}
 
+	secureCookies, err := getEnvAsBool("SECURE_COOKIES", useHttps)
+	if err != nil {
+		return nil, wrapError("SECURE_COOKIES", err)
+	}
+
 	settings := &Settings{
 		Http:           httpSettings,
 		Https:          httpsSettings,
 		ExpirySettings: expirySettings,
+		SecureCookies:  secureCookies,
 	}
 
 	return settings, nil

@@ -1,11 +1,13 @@
 package server
 
 import (
-	"crypto/sha256"
+	"errors"
 	"fmt"
 	"lommix/wichtelbot/server/components"
 	"lommix/wichtelbot/server/store"
 	"net/http"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type RegisterForm struct {
@@ -73,12 +75,22 @@ func (app *AppState) Register(writer http.ResponseWriter, request *http.Request)
 	}
 
 
-	hash := sha256.Sum256([]byte(formData.Password))
+	hash, err := components.HashPassword(formData.Password)
+	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+		msq, _ := app.Snippets.Get("error_password_too_long", components.LangFromRequest(request))
+		http.Error(writer, msq, http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		http.Error(writer, "Server busy", http.StatusBadRequest)
+		return
+	}
+
 	user, err := store.CreateUser(
 		app.Db,
 		party.Id,
 		formData.Username,
-		fmt.Sprintf("%x", hash),
+		hash,
 		"",
 		role,
 	)
@@ -86,7 +98,7 @@ func (app *AppState) Register(writer http.ResponseWriter, request *http.Request)
 	store.AddUserRegistered(app.Db)
 
 	session, err := app.Sessions.CreateSession(user.Id)
-	cookie := session.IntoCookie()
+	cookie := session.IntoCookie(app.Settings.SecureCookies)
 	http.SetCookie(writer, &cookie)
 	writer.Header().Add("HX-Redirect", "/profile")
 }

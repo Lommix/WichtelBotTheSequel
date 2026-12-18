@@ -91,11 +91,9 @@ func (app *AppState) CurrentUserFromSession(request *http.Request) (store.User, 
 		return user, err
 	}
 
-	for _, session := range app.Sessions.Store {
-		if session.Key == cookie.Value {
-			return store.FindUserWithPartyFast(app.Db,session.UserId)
-		}
+	userId, ok := app.Sessions.UserIdByKey(cookie.Value)
+	if !ok {
+		return user, errors.New("Not Found")
 	}
-
-	return user, errors.New("Not Found")
+	return store.FindUserWithPartyFast(app.Db, userId)
 }
