@@ -26,6 +26,14 @@ func main() {
 		return
 	}
 
+	// existing databases get new tables and columns without a manual `init`
+	if command == "dev" || command == "prod" {
+		if err := store.SchemaUp(db); err != nil {
+			fmt.Println("Failed to update schema: ", err)
+			return
+		}
+	}
+
 	switch command {
 	// -------------------------------------
 	// database commands
@@ -62,7 +70,7 @@ func main() {
 			Mode:      server.Debug,
 			Snippets:  snippets,
 			Settings:  settings,
-			Sessions:  &components.CookieJar{},
+			Sessions:  &components.CookieJar{Db: db},
 		}
 		println("starting cleaner")
 		go app.CleanupRoutine()
@@ -98,7 +106,7 @@ func main() {
 			Db:        db,
 			Templates: tmpl,
 			Snippets:  snippets,
-			Sessions:  &components.CookieJar{},
+			Sessions:  &components.CookieJar{Db: db},
 			Settings:  settings,
 			Mode:      server.Prod,
 		}

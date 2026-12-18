@@ -30,13 +30,33 @@ func SchemaUp(db *sql.DB) error {
 			created INTEGER NOT NULL,
 			games_played INTEGER DEFAULT 0,
 			user_registered INTEGER DEFAULT 0
-		);`
+		);
+
+		CREATE TABLE IF NOT EXISTS sessions (
+			token_hash TEXT PRIMARY KEY NOT NULL,
+			user_id INTEGER NOT NULL,
+			created INTEGER NOT NULL,
+			expires INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+		-- a deleted user or a new password ends all sessions of that user
+		CREATE TRIGGER IF NOT EXISTS sessions_user_deleted AFTER DELETE ON users
+		BEGIN
+			DELETE FROM sessions WHERE user_id = OLD.id;
+		END;
+		CREATE TRIGGER IF NOT EXISTS sessions_password_changed AFTER UPDATE OF password ON users
+		WHEN NEW.password IS NOT OLD.password
+		BEGIN
+			DELETE FROM sessions WHERE user_id = OLD.id;
+		END;`
 	_, err := db.Exec(sql, nil)
 	return err
 }
 
 func SchemaDown(db *sql.DB) error {
 	sql := `
+		DROP TABLE IF EXISTS sessions;
 		DROP TABLE IF EXISTS users;
 		DROP TABLE IF EXISTS parties;
 		DROP TABLE IF EXISTS stats;`

@@ -3,7 +3,9 @@ package components
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"lommix/wichtelbot/server/store"
 	"net/http"
 	"time"
 )
@@ -15,40 +17,68 @@ const (
 	User
 	Moderator
 )
-const CookieExpirationaTime time.Duration = time.Hour * 24 * 30
+
+// A session ends after this long without a visit.
+const SessionTimeout time.Duration = time.Hour * 24 * 30
+
+// Visits extend a session at most once per interval, not on every request.
+const sessionRefreshInterval time.Duration = time.Hour * 24
+
+// The server decides when a session ends, the cookie only has to outlive it.
+const cookieLifetime time.Duration = time.Hour * 24 * 365
 
 type Session struct {
-	UserId  int64
-	Created int64
-	Key     string
+	UserId int64
+	Key    string
 }
 
+// CookieJar keeps sessions in the database, so they survive restarts.
 type CookieJar struct {
-	Store []Session
+	Db  *sql.DB
+	now func() time.Time
 }
 
-func (jar *CookieJar) FindByKey(key []byte) (Session, error) {
-	var session Session
-	return session, nil
+func (jar *CookieJar) clock() time.Time {
+	if jar.now != nil {
+		return jar.now()
+	}
+	return time.Now()
+}
+
+func hashToken(key string) string {
+	hash := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(hash[:])
 }
 
 func (jar *CookieJar) CreateSession(userId int64) (Session, error) {
-	var session Session
-	session.UserId = userId
+	session := Session{UserId: userId}
 
 	randomBytes := make([]byte, 32)
-	_, err := rand.Read(randomBytes)
-	if err != nil {
+	if _, err := rand.Read(randomBytes); err != nil {
 		return session, err
 	}
+	session.Key = hex.EncodeToString(randomBytes)
 
-	hash := sha256.Sum256(randomBytes)
-	session.Key = hex.EncodeToString(hash[:])
-	session.Created = time.Now().Unix()
+	now := jar.clock()
+	err := store.CreateSession(jar.Db, hashToken(session.Key), userId, now.Unix(), now.Add(SessionTimeout).Unix())
+	return session, err
+}
 
-	jar.Store = append(jar.Store, session)
+// UserIdByKey returns the user of a valid session and extends it.
+func (jar *CookieJar) UserIdByKey(key string) (int64, bool) {
+	tokenHash := hashToken(key)
+	now := jar.clock()
 
-	return session, nil
+	userId, expires, err := store.FindSession(jar.Db, tokenHash, now.Unix())
+	if err != nil {
+		return 0, false
+	}
+
+	renewed := now.Add(SessionTimeout).Unix()
+	if renewed-expires >= int64(sessionRefreshInterval.Seconds()) {
+		store.ExtendSession(jar.Db, tokenHash, renewed)
+	}
+	return userId, true
 }
 
 func (session *Session) IntoCookie(secure bool) http.Cookie {
@@ -56,33 +86,22 @@ func (session *Session) IntoCookie(secure bool) http.Cookie {
 		Name:     "user",
 		Value:    session.Key,
 		Path:     "/",
-		Expires:  time.Now().Add(CookieExpirationaTime),
+		Expires:  time.Now().Add(cookieLifetime),
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	}
 }
 
-func (app *CookieJar) DeleteSession(userId int64) error {
-	for i := 0; i < len(app.Store); i++ {
-		if app.Store[i].UserId == userId {
-			app.Store = append(app.Store[:i], app.Store[i+1:]...)
-			i--
-		}
-	}
-	return nil
+// DeleteSession ends all sessions of a user.
+func (jar *CookieJar) DeleteSession(userId int64) error {
+	return store.DeleteSessionsOfUser(jar.Db, userId)
 }
 
-func (app *CookieJar) CleanupExpired() int {
-	count := 0
-	timeOffset := time.Now().Add(-CookieExpirationaTime).Unix()
-
-	for i := 0; i < len(app.Store); i++ {
-		if app.Store[i].Created < timeOffset {
-			app.Store = append(app.Store[:i], app.Store[i+1:]...)
-			count++
-			i--
-		}
+func (jar *CookieJar) CleanupExpired() int {
+	count, err := store.DeleteExpiredSessions(jar.Db, jar.clock().Unix())
+	if err != nil {
+		return 0
 	}
-	return count
+	return int(count)
 }
