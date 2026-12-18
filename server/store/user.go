@@ -170,6 +170,11 @@ func (user *User) Update(db *sql.DB) error {
 	return nil
 }
 
+func UpdatePassword(db *sql.DB, userId int64, hash string) error {
+	_, err := db.Exec(`UPDATE users SET password = ? WHERE id = ?`, hash, userId)
+	return err
+}
+
 func (user *User) Delete(db *sql.DB) error {
 	sql := `DELETE FROM users WHERE id = ?`
 	_, err := db.Exec(sql, user.Id)

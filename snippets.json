@@ -159,6 +159,10 @@
 		"de": "Der Name ist bereits vergeben!",
 		"en": "The name is already taken!"
 	},
+	"error_password_too_long": {
+		"de": "Dein Passwort ist zu lang!",
+		"en": "Your password is too long!"
+	},
 	"error_retry":{
 		"de": "Deine Passwörter stimmen nicht überein!",
 		"en": "Your passwords do not match!"

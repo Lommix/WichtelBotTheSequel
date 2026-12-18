@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"lommix/wichtelbot/server/components"
 	"lommix/wichtelbot/server/store"
@@ -35,13 +33,16 @@ func Login(app *AppState, writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	hash := sha256.Sum256([]byte(form.Password))
-	pw := hex.EncodeToString(hash[:])
-
-	if user.Password != pw {
+	ok, rehash := components.CheckPassword(user.Password, form.Password)
+	if !ok {
 		msq, _ := app.Snippets.Get("error_credentials", lang)
 		http.Error(writer, msq, http.StatusUnauthorized)
 		return
+	}
+	if rehash {
+		if hash, err := components.HashPassword(form.Password); err == nil {
+			store.UpdatePassword(app.Db, user.Id, hash)
+		}
 	}
 
 	session, err := app.Sessions.CreateSession(user.Id)
